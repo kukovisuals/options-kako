@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OPTIONS FLOW RADAR — 04/07/2026</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Bebas+Neue&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #030508;
+    color: #e0e8ff;
+    font-family: 'Space Mono', monospace;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  #canvas-container {
+    position: absolute;
+    inset: 0;
+  }
+
+  canvas { display: block; }
+
+  /* HUD overlay */
+  #hud {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  /* Top bar */
+  #topbar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    background: linear-gradient(180deg, rgba(3,5,8,0.95) 0%, transparent 100%);
+    border-bottom: 1px solid rgba(100,150,255,0.15);
+  }
+
+  .logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 22px;
+    letter-spacing: 4px;
+    color: #4a9eff;
+  }
+
+  .top-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .top-stat-label {
+    font-size: 8px;
+    letter-spacing: 2px;
+    color: #4a6080;
+    text-transform: uppercase;
+  }
+  .top-stat-value {
+    font-size: 13px;
+    font-weight: 700;
+    color: #e0e8ff;
+  }
+  .top-stat-value.red { color: #ff4444; }
+  .top-stat-value.green { color: #44ff88; }
+  .top-stat-value.amber { color: #ffaa00; }
+
+  #cluster-alert {
+    margin-left: auto;
+    padding: 6px 16px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    transition: all 0.3s;
+    opacity: 0;
+  }
+  #cluster-alert.active {
+    opacity: 1;
+    background: rgba(255,40,40,0.2);
+    border: 1px solid #ff4444;
+    color: #ff6666;
+    animation: alertPulse 1s ease-in-out infinite;
+  }
+
+  @keyframes alertPulse {
+    0%, 100% { box-shadow: 0 0 8px rgba(255,68,68,0.4); }
+    50% { box-shadow: 0 0 20px rgba(255,68,68,0.8); }
+  }
+
+  /* Timeline scrubber */
+  #timeline {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    padding: 12px 20px 16px;
+    background: linear-gradient(0deg, rgba(3,5,8,0.98) 0%, transparent 100%);
+    border-top: 1px solid rgba(100,150,255,0.1);
+  }
+
+  #timeline-bar {
+    position: relative;
+    height: 3px;
+    background: rgba(255,255,255,0.08);
+    border-radius: 2px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    pointer-events: all;
+  }
+
+  #timeline-progress {
+    height: 100%;
+    background: linear-gradient(90deg, #1a3a6a, #4a9eff);
+    border-radius: 2px;
+    transition: width 0.3s linear;
+  }
+
+  #timeline-cursor {
+    position: absolute;
+    top: -4px;
+    width: 11px;
+    height: 11px;
+    background: #4a9eff;
+    border-radius: 50%;
+    transform: translateX(-50%);
+    transition: left 0.3s linear;
+    box-shadow: 0 0 10px #4a9eff;
+  }
+
+  .timeline-markers {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    color: #2a4060;
+    letter-spacing: 1px;
+  }
+
+  /* Event markers on timeline */
+  .timeline-event {
+    position: absolute;
+    top: -8px;
+    width: 3px;
+    height: 19px;
+    transform: translateX(-50%);
+    border-radius: 1px;
+    opacity: 0.7;
+  }
+  .timeline-event.cluster { background: #ff4444; width: 4px; opacity: 1; }
+  .timeline-event.bear { background: #ff6644; }
+  .timeline-event.bull { background: #44ff88; }
+
+  /* Left panel — stock nodes */
+  #left-panel {
+    position: absolute;
+    left: 16px;
+    top: 70px;
+    width: 160px;
+  }
+
+  .stock-node {
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    border: 1px solid rgba(100,150,255,0.1);
+    border-radius: 4px;
+    background: rgba(3,8,20,0.8);
+    transition: all 0.3s;
+  }
+  .stock-node.firing {
+    border-color: rgba(255,100,50,0.6);
+    background: rgba(40,10,5,0.9);
+    box-shadow: 0 0 12px rgba(255,80,50,0.3);
+  }
+  .stock-node.floor {
+    border-color: rgba(50,255,100,0.5);
+    background: rgba(5,30,10,0.9);
+    box-shadow: 0 0 12px rgba(50,255,100,0.2);
+  }
+
+  .sn-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+  .sn-ticker { font-size: 13px; font-weight: 700; color: #8ab4ff; }
+  .sn-price { font-size: 11px; color: #4a6080; }
+
+  .sn-bar-wrap { height: 3px; background: rgba(255,255,255,0.07); border-radius: 2px; margin-bottom: 4px; }
+  .sn-bar { height: 100%; border-radius: 2px; transition: width 0.5s, background 0.3s; }
+
+  .sn-last { font-size: 9px; color: #3a5070; letter-spacing: 1px; line-height: 1.4; min-height: 24px; }
+  .sn-last.bear { color: #ff6644; }
+  .sn-last.bull { color: #44ff88; }
+
+  /* Right panel — event log */
+  #right-panel {
+    position: absolute;
+    right: 16px;
+    top: 70px;
+    width: 240px;
+    max-height: calc(100vh - 160px);
+    overflow: hidden;
+  }
+
+  #right-panel-title {
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: #2a4060;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(100,150,255,0.1);
+  }
+
+  #event-log {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 500px;
+    overflow: hidden;
+  }
+
+  .log-entry {
+    padding: 6px 8px;
+    border-radius: 3px;
+    font-size: 9px;
+    line-height: 1.5;
+    opacity: 0;
+    transform: translateX(10px);
+    transition: opacity 0.3s, transform 0.3s;
+    border-left: 2px solid transparent;
+  }
+  .log-entry.visible {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  .log-entry.bear {
+    background: rgba(255,60,40,0.1);
+    border-left-color: #ff4444;
+    color: #ff9977;
+  }
+  .log-entry.bull {
+    background: rgba(40,255,100,0.07);
+    border-left-color: #44ff88;
+    color: #77ffaa;
+  }
+  .log-entry.cluster {
+    background: rgba(255,30,30,0.2);
+    border-left-color: #ff0000;
+    color: #ff8888;
+    font-weight: 700;
+  }
+  .log-entry .log-time { color: #4a6080; margin-right: 6px; }
+  .log-entry .log-ticker { font-weight: 700; margin-right: 4px; }
+
+  /* Center — correlation score */
+  #correlation-display {
+    position: absolute;
+    left: 50%;
+    bottom: 70px;
+    transform: translateX(-50%);
+    text-align: center;
+    pointer-events: none;
+  }
+
+  #corr-label {
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: #2a4060;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  #corr-score {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 48px;
+    letter-spacing: 4px;
+    color: #1a3a6a;
+    transition: color 0.5s, text-shadow 0.5s;
+    line-height: 1;
+  }
+  #corr-score.medium { color: #ff8800; text-shadow: 0 0 20px rgba(255,136,0,0.5); }
+  #corr-score.high { color: #ff4444; text-shadow: 0 0 30px rgba(255,68,68,0.7); }
+
+  #corr-sublabel {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: #2a4060;
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  /* Playback controls */
+  #controls {
+    position: absolute;
+    bottom: 50px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    pointer-events: all;
+  }
+
+  .ctrl-btn {
+    padding: 6px 14px;
+    background: rgba(20,40,80,0.8);
+    border: 1px solid rgba(100,150,255,0.2);
+    border-radius: 3px;
+    color: #4a9eff;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    cursor: pointer;
+    letter-spacing: 2px;
+    transition: all 0.2s;
+  }
+  .ctrl-btn:hover {
+    background: rgba(40,80,160,0.8);
+    border-color: rgba(100,150,255,0.5);
+  }
+  .ctrl-btn.active {
+    background: rgba(70,120,220,0.3);
+    border-color: #4a9eff;
+    color: #88ccff;
+  }
+
+  #speed-display {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: #2a4060;
+    align-self: center;
+  }
+
+  /* Tooltip */
+  #tooltip {
+    position: absolute;
+    padding: 8px 12px;
+    background: rgba(3,8,20,0.95);
+    border: 1px solid rgba(100,150,255,0.3);
+    border-radius: 4px;
+    font-size: 10px;
+    color: #c0d8ff;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s;
+    max-width: 200px;
+    line-height: 1.6;
+    z-index: 100;
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-container"></div>
+
+<div id="hud">
+  <div id="topbar">
+    <div class="logo">FLOW RADAR</div>
+    <div class="top-stat">
+      <div class="top-stat-label">Session</div>
+      <div class="top-stat-value">04/07/2026</div>
+    </div>
+    <div class="top-stat">
+      <div class="top-stat-label">CVD Start</div>
+      <div class="top-stat-value red">−7,316</div>
+    </div>
+    <div class="top-stat">
+      <div class="top-stat-label">CVD Peak</div>
+      <div class="top-stat-value green">+1,049,760</div>
+    </div>
+    <div class="top-stat">
+      <div class="top-stat-label">TSLA Range</div>
+      <div class="top-stat-value amber">$339.57 – $349</div>
+    </div>
+    <div class="top-stat">
+      <div class="top-stat-label">Current Time</div>
+      <div class="top-stat-value" id="current-time-display">09:31</div>
+    </div>
+    <div id="cluster-alert">⚡ CLUSTER EVENT</div>
+  </div>
+
+  <!-- Left panel -->
+  <div id="left-panel">
+    <div id="node-TSLA" class="stock-node">
+      <div class="sn-header">
+        <span class="sn-ticker">TSLA</span>
+        <span class="sn-price" id="price-TSLA">$347.00</span>
+      </div>
+      <div class="sn-bar-wrap"><div class="sn-bar" id="bar-TSLA" style="width:0%;background:#ff4444"></div></div>
+      <div class="sn-last" id="last-TSLA">Waiting...</div>
+    </div>
+    <div id="node-NVDA" class="stock-node">
+      <div class="sn-header">
+        <span class="sn-ticker">NVDA</span>
+        <span class="sn-price" id="price-NVDA">$176.84</span>
+      </div>
+      <div class="sn-bar-wrap"><div class="sn-bar" id="bar-NVDA" style="width:0%;background:#ff4444"></div></div>
+      <div class="sn-last" id="last-NVDA">Waiting...</div>
+    </div>
+    <div id="node-AAPL" class="stock-node">
+      <div class="sn-header">
+        <span class="sn-ticker">AAPL</span>
+        <span class="sn-price" id="price-AAPL">$252.32</span>
+      </div>
+      <div class="sn-bar-wrap"><div class="sn-bar" id="bar-AAPL" style="width:0%;background:#ff4444"></div></div>
+      <div class="sn-last" id="last-AAPL">Waiting...</div>
+    </div>
+    <div id="node-MSFT" class="stock-node">
+      <div class="sn-header">
+        <span class="sn-ticker">MSFT</span>
+        <span class="sn-price" id="price-MSFT">$370.41</span>
+      </div>
+      <div class="sn-bar-wrap"><div class="sn-bar" id="bar-MSFT" style="width:0%;background:#ff4444"></div></div>
+      <div class="sn-last" id="last-MSFT">Waiting...</div>
+    </div>
+    <div id="node-AMZN" class="stock-node">
+      <div class="sn-header">
+        <span class="sn-ticker">AMZN</span>
+        <span class="sn-price" id="price-AMZN">$210.96</span>
+      </div>
+      <div class="sn-bar-wrap"><div class="sn-bar" id="bar-AMZN" style="width:0%;background:#ff4444"></div></div>
+      <div class="sn-last" id="last-AMZN">Waiting...</div>
+    </div>
+    <div id="node-GOOGL" class="stock-node">
+      <div class="sn-header">
+        <span class="sn-ticker">GOOGL</span>
+        <span class="sn-price" id="price-GOOGL">$302.40</span>
+      </div>
+      <div class="sn-bar-wrap"><div class="sn-bar" id="bar-GOOGL" style="width:0%;background:#ff4444"></div></div>
+      <div class="sn-last" id="last-GOOGL">Waiting...</div>
+    </div>
+  </div>
+
+  <!-- Right panel -->
+  <div id="right-panel">
+    <div id="right-panel-title">Flow Events</div>
+    <div id="event-log"></div>
+  </div>
+
+  <!-- Correlation score -->
+  <div id="correlation-display">
+    <div id="corr-label">Sync Score</div>
+    <div id="corr-score">0.0</div>
+    <div id="corr-sublabel">Cross-Market Correlation</div>
+  </div>
+
+  <!-- Playback -->
+  <div id="controls">
+    <button class="ctrl-btn" id="btn-play">▶ PLAY</button>
+    <button class="ctrl-btn" id="btn-reset">↺ RESET</button>
+    <button class="ctrl-btn" id="btn-speed">1×</button>
+    <span id="speed-display">PLAYBACK SPEED</span>
+  </div>
+
+  <!-- Timeline -->
+  <div id="timeline">
+    <div id="timeline-bar">
+      <div id="timeline-progress" style="width:0%"></div>
+      <div id="timeline-cursor" style="left:0%"></div>
+    </div>
+    <div class="timeline-markers">
+      <span>09:31</span><span>09:45</span><span>10:00</span><span>10:15</span>
+      <span>13:33</span><span>13:43</span><span>13:48</span><span>14:00</span>
+    </div>
+  </div>
+
+  <div id="tooltip"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─── ALL REAL SESSION DATA ──────────────────────────────────────────────────
+const SESSION_EVENTS = [
+  // 09:31 — TSLA open, P300 tail hedge
+  { t: 0, ticker: 'TSLA', type: 'put', strike: 300, side: 'ask', dir: 'bear', premium: 3300, size: 300, price: 347.00, label: 'P300 tail hedge 97% ask', key: false },
+  // 09:33 — Actor C sells C345
+  { t: 2, ticker: 'TSLA', type: 'call', strike: 345, side: 'bid', dir: 'bear', premium: 144000, size: 246, price: 346.48, label: 'C345 sold bid $144K', key: true },
+  // 09:34 — second C345
+  { t: 3, ticker: 'TSLA', type: 'call', strike: 345, side: 'bid', dir: 'bear', premium: 141000, size: 250, price: 346.21, label: 'C345 sold bid $141K', key: true },
+  // 09:34 — TSLA sweep C360
+  { t: 3.1, ticker: 'TSLA', type: 'call', strike: 360, side: 'ask', dir: 'bull', premium: 18000, size: 202, price: 346.08, label: 'C360 SWEEP bullish', key: false },
+  // 09:41 — C350 sold bid TSLA
+  { t: 10, ticker: 'TSLA', type: 'call', strike: 350, side: 'bid', dir: 'bear', premium: 108000, size: 300, price: 347.05, label: 'C350 sold bid $108K', key: true },
+  // 09:42 — TSLA P347.5 floor
+  { t: 11, ticker: 'TSLA', type: 'put', strike: 347.5, side: 'bid', dir: 'bull', premium: 153000, size: 300, price: 347.06, label: 'P347.5 floor bid $153K', key: false },
+  // 09:44 — TSLA P345 flow alert
+  { t: 13, ticker: 'TSLA', type: 'put', strike: 345, side: 'ask', dir: 'bear', premium: 101365, size: 209, price: 345.23, label: 'P345 ASK flow alert $101K', key: true },
+  // 09:45 — ITM call liquidation cascade
+  { t: 14, ticker: 'TSLA', type: 'call', strike: 340, side: 'bid', dir: 'bear', premium: 166110, size: 226, price: 344.11, label: 'C340 ITM sold bid $166K', key: true },
+  { t: 14.1, ticker: 'TSLA', type: 'call', strike: 345, side: 'bid', dir: 'bear', premium: 92000, size: 209, price: 343.85, label: 'C345 bid sold $92K', key: false },
+  { t: 15, ticker: 'TSLA', type: 'call', strike: 340, side: 'bid', dir: 'bear', premium: 142000, size: 200, price: 343.71, label: 'C340 bid sold $142K', key: true },
+  // 09:48 — Actor B enters
+  { t: 17, ticker: 'TSLA', type: 'put', strike: 342.5, side: 'bid', dir: 'bull', premium: 223200, size: 496, price: 343.41, label: 'P342.5 FLOOR $223K ★', key: true },
+  // 09:57 — battle at 342.5
+  { t: 26, ticker: 'TSLA', type: 'put', strike: 342.5, side: 'ask', dir: 'bear', premium: 98000, size: 222, price: 343.61, label: 'P342.5 bear ask $98K', key: false },
+  { t: 26.5, ticker: 'TSLA', type: 'put', strike: 342.5, side: 'bid', dir: 'bull', premium: 127000, size: 279, price: 343.08, label: 'P342.5 floor bid $127K', key: false },
+
+  // ── NVDA data ──
+  // 09:38 — P167.5 NVDA
+  { t: 7, ticker: 'NVDA', type: 'put', strike: 167.5, side: 'bid', dir: 'bull', premium: 6000, size: 500, price: 176.84, label: 'P167.5 bid floor', key: false },
+  // 09:40 — C182.5 NVDA
+  { t: 9, ticker: 'NVDA', type: 'call', strike: 182.5, side: 'bid', dir: 'bear', premium: 8500, size: 500, price: 176.63, label: 'C182.5 sold bid', key: false },
+  // 09:41 — P175 first hit
+  { t: 10.2, ticker: 'NVDA', type: 'put', strike: 175, side: 'ask', dir: 'bear', premium: 25600, size: 200, price: 176.34, label: 'P175 ASK bear $25K', key: true },
+  // 09:43 — P175 second
+  { t: 12, ticker: 'NVDA', type: 'put', strike: 175, side: 'ask', dir: 'bear', premium: 24600, size: 200, price: 176.39, label: 'P175 ASK bear $25K', key: true },
+  // 09:45 — C180 sold bid NVDA
+  { t: 14.5, ticker: 'NVDA', type: 'call', strike: 180, side: 'bid', dir: 'bear', premium: 10000, size: 200, price: 176.43, label: 'C180 sold bid bearish', key: false },
+  // 09:48 — P160 floor selling NVDA
+  { t: 17.5, ticker: 'NVDA', type: 'put', strike: 160, side: 'bid', dir: 'bull', premium: 2744, size: 686, price: 176.00, label: 'P160 deep floor bid', key: false },
+  { t: 18, ticker: 'NVDA', type: 'put', strike: 160, side: 'bid', dir: 'bull', premium: 1292, size: 323, price: 175.97, label: 'P160 deep floor bid', key: false },
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // ⚡ CLUSTER EVENT 1 — 13:33:24 (t=42)
+  // NVDA P177.5 nuclear block + TSLA C345 simultaneously
+  { t: 42, ticker: 'TSLA', type: 'call', strike: 345, side: 'bid', dir: 'bear', premium: 143910, size: 246, price: 346.48, label: 'C345 bid $144K — CLUSTER', key: true, cluster: true },
+  { t: 42, ticker: 'NVDA', type: 'put', strike: 177.5, side: 'bid', dir: 'bull', premium: 1148496, size: 4044, price: 175.64, label: 'P177.5 BID 4,044 lots $1.15M ★★★', key: true, cluster: true },
+
+  // 13:34 — AAPL P252.5 join
+  { t: 42.5, ticker: 'AAPL', type: 'put', strike: 252.5, side: 'ask', dir: 'bear', premium: 42400, size: 200, price: 252.86, label: 'P252.5 ASK bear $42K', key: true, cluster: true },
+  // AMZN P210 first
+  { t: 42.7, ticker: 'AMZN', type: 'put', strike: 210, side: 'ask', dir: 'bear', premium: 43500, size: 250, price: 210.96, label: 'P210 ASK bear $44K', key: true, cluster: true },
+  // MSFT C380 sold bid
+  { t: 42.8, ticker: 'MSFT', type: 'call', strike: 380, side: 'bid', dir: 'bear', premium: 15200, size: 400, price: 370.41, label: 'C380 sold bid bear $15K', key: true, cluster: true },
+  // NVDA C180 sold
+  { t: 43, ticker: 'NVDA', type: 'call', strike: 180, side: 'bid', dir: 'bear', premium: 15200, size: 400, price: 175.57, label: 'C180 sold bid $15K', key: false },
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // ⚡ CLUSTER EVENT 2 — 13:37–13:41 (t=46–50)
+  // SYNCHRONIZED BEARISH FLOW across all 4 stocks in 4 minutes
+  { t: 46, ticker: 'TSLA', type: 'put', strike: 340, side: 'bid', dir: 'bull', premium: 65649, size: 237, price: 345.62, label: 'P340 sold bid $66K', key: false },
+  { t: 46.5, ticker: 'NVDA', type: 'put', strike: 175, side: 'ask', dir: 'bear', premium: 55000, size: 500, price: 176.84, label: 'P175 ASK ×3 $55K', key: true, cluster: true },
+  { t: 47, ticker: 'NVDA', type: 'call', strike: 180, side: 'bid', dir: 'bear', premium: 17334, size: 321, price: 176.68, label: 'C180 sold bid $17K', key: false },
+  { t: 47.5, ticker: 'AAPL', type: 'put', strike: 247.5, side: 'bid', dir: 'bull', premium: 33189, size: 299, price: 250.96, label: 'P247.5 bid $33K', key: false },
+  { t: 48, ticker: 'AAPL', type: 'put', strike: 245, side: 'bid', dir: 'bull', premium: 18915, size: 291, price: 250.94, label: 'P245 bid floor $19K', key: false },
+  { t: 48.5, ticker: 'MSFT', type: 'call', strike: 372.5, side: 'bid', dir: 'bear', premium: 41600, size: 200, price: 370.32, label: 'C372.5 sold bid $42K ★', key: true, cluster: true },
+  { t: 49, ticker: 'NVDA', type: 'put', strike: 175, side: 'ask', dir: 'bear', premium: 25400, size: 200, price: 176.30, label: 'P175 ASK $25K', key: true, cluster: true },
+  { t: 49.5, ticker: 'NVDA', type: 'put', strike: 175, side: 'ask', dir: 'bear', premium: 24600, size: 200, price: 176.39, label: 'P175 ASK $25K (×3 total)', key: true, cluster: true },
+  { t: 50, ticker: 'TSLA', type: 'call', strike: 350, side: 'bid', dir: 'bear', premium: 108000, size: 300, price: 347.05, label: 'C350 sold bid $108K', key: true, cluster: true },
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // ⚡ CLUSTER EVENT 3 — 13:43–13:45 (t=52–54)
+  // ALL 5 STOCKS simultaneously buying puts / selling calls
+  { t: 52, ticker: 'AAPL', type: 'put', strike: 245, side: 'ask', dir: 'bear', premium: 20332, size: 299, price: 250.60, label: 'P245 SWEEP bearish $20K', key: true, cluster: true },
+  { t: 52.3, ticker: 'NVDA', type: 'put', strike: 175, side: 'ask', dir: 'bear', premium: 24600, size: 200, price: 176.39, label: 'P175 ASK $25K', key: true, cluster: true },
+  { t: 52.5, ticker: 'NVDA', type: 'put', strike: 175, side: 'ask', dir: 'bear', premium: 25600, size: 200, price: 176.30, label: 'P175 ASK $26K', key: true, cluster: true },
+  { t: 53, ticker: 'AAPL', type: 'put', strike: 250, side: 'ask', dir: 'bear', premium: 91751, size: 439, price: 250.53, label: 'P250 ASK flow alert $92K', key: true, cluster: true },
+  { t: 53.3, ticker: 'TSLA', type: 'put', strike: 345, side: 'ask', dir: 'bear', premium: 101365, size: 209, price: 345.23, label: 'P345 ASK flow alert $101K', key: true, cluster: true },
+  { t: 53.5, ticker: 'AMZN', type: 'put', strike: 210, side: 'ask', dir: 'bear', premium: 43500, size: 250, price: 210.96, label: 'P210 ASK bear $44K', key: true, cluster: true },
+  { t: 54, ticker: 'TSLA', type: 'call', strike: 345, side: 'bid', dir: 'bear', premium: 141250, size: 250, price: 346.21, label: 'C345 sold bid $141K', key: true, cluster: true },
+  { t: 54.3, ticker: 'MSFT', type: 'call', strike: 372.5, side: 'bid', dir: 'bear', premium: 40000, size: 200, price: 370.32, label: 'C372.5 sold bid $40K', key: true, cluster: true },
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // 13:48 — COORDINATED FLOOR BUILDING
+  { t: 57, ticker: 'TSLA', type: 'put', strike: 342.5, side: 'bid', dir: 'bull', premium: 223200, size: 496, price: 343.41, label: 'P342.5 FLOOR $223K Actor B', key: true },
+  { t: 57.5, ticker: 'AAPL', type: 'put', strike: 250, side: 'bid', dir: 'bull', premium: 86750, size: 347, price: 249.79, label: 'P250 FLOOR bid $87K', key: true },
+  { t: 58, ticker: 'AMZN', type: 'put', strike: 210, side: 'bid', dir: 'bull', premium: 37250, size: 250, price: 211.49, label: 'P210 FLOOR bid $37K', key: true },
+  { t: 58.5, ticker: 'NVDA', type: 'put', strike: 177.5, side: 'bid', dir: 'bull', premium: 56600, size: 200, price: 175.56, label: 'P177.5 FLOOR bid $57K', key: true },
+
+  // 13:53–13:56 — second wave bearish
+  { t: 62, ticker: 'AAPL', type: 'put', strike: 250, side: 'ask', dir: 'bear', premium: 77284, size: 278, price: 249.34, label: 'P250 ASK $77K flow alert', key: true },
+  { t: 62.5, ticker: 'TSLA', type: 'call', strike: 352.5, side: 'bid', dir: 'bear', premium: 37000, size: 200, price: 344.65, label: 'C352.5 sold bid $37K', key: false },
+  { t: 63, ticker: 'GOOGL', type: 'put', strike: 297.5, side: 'ask', dir: 'bear', premium: 66500, size: 350, price: 299.75, label: 'GOOGL P297.5 ASK $67K', key: true },
+  { t: 63.5, ticker: 'NVDA', type: 'put', strike: 175, side: 'ask', dir: 'bear', premium: 46704, size: 336, price: 175.90, label: 'P175 ASK $47K', key: true },
+
+  // 14:00 — P340 battle, floor breaks
+  { t: 69, ticker: 'TSLA', type: 'put', strike: 340, side: 'ask', dir: 'bear', premium: 175010, size: 473, price: 342.70, label: 'P340 ASK $175K bear push', key: true },
+  { t: 69.2, ticker: 'TSLA', type: 'put', strike: 340, side: 'bid', dir: 'bull', premium: 70000, size: 200, price: 343.13, label: 'P340 BID floor $70K', key: false },
+  { t: 69.5, ticker: 'NVDA', type: 'put', strike: 177.5, side: 'bid', dir: 'bull', premium: 122610, size: 402, price: 175.25, label: 'P177.5 BID ×4 exchanges $367K', key: true },
+  { t: 70, ticker: 'TSLA', type: 'put', strike: 340, side: 'ask', dir: 'bear', premium: 196000, size: 450, price: 341.20, label: 'P340 ASK $196K ← floor test', key: true },
+  { t: 70.3, ticker: 'TSLA', type: 'put', strike: 340, side: 'ask', dir: 'bear', premium: 143000, size: 329, price: 341.14, label: 'P340 ASK $143K — 12s later', key: true },
+  // 10:07 — C360 lottery buy
+  { t: 70.5, ticker: 'TSLA', type: 'call', strike: 360, side: 'ask', dir: 'bull', premium: 88000, size: 2000, price: 341.21, label: 'C360 2000 lots lottery $88K', key: false },
+  // 10:08 — Actor B pivot
+  { t: 71, ticker: 'TSLA', type: 'put', strike: 340, side: 'bid', dir: 'bull', premium: 379000, size: 832, price: 340.56, label: 'P340 BID 832 lots $379K PIVOT', key: true },
+  // 10:18 — largest block
+  { t: 77, ticker: 'TSLA', type: 'put', strike: 340, side: 'bid', dir: 'bull', premium: 420000, size: 999, price: 341.21, label: 'P340 BID 999 lots $420K ★★★', key: true },
+  // 10:38–10:40 — floor breaks
+  { t: 87, ticker: 'TSLA', type: 'put', strike: 340, side: 'ask', dir: 'bear', premium: 209000, size: 450, price: 340.07, label: 'P340 ASK $209K FLOOR BREAKS', key: true },
+  { t: 88, ticker: 'TSLA', type: 'put', strike: 340, side: 'ask', dir: 'bear', premium: 486080, size: 992, price: 339.57, label: 'P340 ASK 992 lots $486K CAPITULATION', key: true },
+];
+
+const TOTAL_TIME = 95; // minutes of playback
+
+// ─── THREE.JS SETUP ──────────────────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x030508);
+scene.fog = new THREE.FogExp2(0x030508, 0.035);
+
+const W = window.innerWidth, H = window.innerHeight;
+const camera = new THREE.PerspectiveCamera(60, W/H, 0.1, 1000);
+camera.position.set(0, 2, 14);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+// ─── STOCK POSITIONS ─────────────────────────────────────────────────────────
+const STOCKS = {
+  TSLA: { pos: new THREE.Vector3(-5, 1.5, 0), color: 0x4488ff, label: 'TSLA' },
+  NVDA: { pos: new THREE.Vector3(-2, 3, -1), color: 0x44ffaa, label: 'NVDA' },
+  AAPL: { pos: new THREE.Vector3(2, 2.5, -0.5), color: 0xff8844, label: 'AAPL' },
+  MSFT: { pos: new THREE.Vector3(5, 1, 0.5), color: 0xaa88ff, label: 'MSFT' },
+  AMZN: { pos: new THREE.Vector3(3, -1.5, 1), color: 0xffdd44, label: 'AMZN' },
+  GOOGL: { pos: new THREE.Vector3(-3, -2, 0.5), color: 0xff4488, label: 'GOOGL' },
+};
+
+// Create stock node orbs
+const stockMeshes = {};
+const stockGlows = {};
+Object.entries(STOCKS).forEach(([ticker, data]) => {
+  const geo = new THREE.SphereGeometry(0.35, 32, 32);
+  const mat = new THREE.MeshPhongMaterial({
+    color: data.color, emissive: data.color, emissiveIntensity: 0.3,
+    transparent: true, opacity: 0.9
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(data.pos);
+  scene.add(mesh);
+  stockMeshes[ticker] = mesh;
+
+  // Glow ring
+  const ringGeo = new THREE.RingGeometry(0.4, 0.55, 32);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: data.color, transparent: true, opacity: 0, side: THREE.DoubleSide
+  });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.copy(data.pos);
+  ring.lookAt(camera.position);
+  scene.add(ring);
+  stockGlows[ticker] = ring;
+});
+
+// ─── CONNECTION LINES ────────────────────────────────────────────────────────
+const connectionLines = {};
+const activeConnections = new Set();
+
+function createConnectionLine(t1, t2) {
+  const key = [t1, t2].sort().join('-');
+  if (connectionLines[key]) return key;
+  const p1 = STOCKS[t1].pos, p2 = STOCKS[t2].pos;
+  const mid = new THREE.Vector3().lerpVectors(p1, p2, 0.5).add(new THREE.Vector3(0, 0.5, 0.5));
+  const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
+  const pts = curve.getPoints(30);
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  const mat = new THREE.LineBasicMaterial({
+    color: 0xff3333, transparent: true, opacity: 0, linewidth: 2
+  });
+  const line = new THREE.Line(geo, mat);
+  scene.add(line);
+  connectionLines[key] = { line, mat, p1, p2, curve, age: 0 };
+  return key;
+}
+
+// Pre-create all connections
+['TSLA','NVDA','AAPL','MSFT','AMZN','GOOGL'].forEach((a, i) => {
+  ['TSLA','NVDA','AAPL','MSFT','AMZN','GOOGL'].forEach((b, j) => {
+    if (i < j) createConnectionLine(a, b);
+  });
+});
+
+// ─── PARTICLES ───────────────────────────────────────────────────────────────
+const particles = [];
+
+function spawnParticle(event) {
+  const stockPos = STOCKS[event.ticker].pos.clone();
+  const color = event.dir === 'bear' ? 0xff3322 : 0x22ff88;
+  const size = Math.min(0.5, 0.05 + event.premium / 2000000);
+
+  const geo = new THREE.SphereGeometry(size, 12, 12);
+  const mat = new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity: 0.9
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(stockPos).add(new THREE.Vector3(
+    (Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5
+  ));
+  scene.add(mesh);
+
+  const vel = new THREE.Vector3(
+    (Math.random()-0.5)*0.04,
+    0.02 + Math.random()*0.03,
+    (Math.random()-0.5)*0.04
+  );
+
+  particles.push({ mesh, mat, vel, age: 0, maxAge: 90 + Math.random()*60, event });
+  return mesh;
+}
+
+// Cluster pulse ring
+function spawnClusterPulse(ticker) {
+  const pos = STOCKS[ticker].pos.clone();
+  const geo = new THREE.RingGeometry(0.4, 0.6, 32);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xff0000, transparent: true, opacity: 0.8, side: THREE.DoubleSide
+  });
+  const ring = new THREE.Mesh(geo, mat);
+  ring.position.copy(pos);
+  ring.lookAt(camera.position);
+  scene.add(ring);
+
+  const pulse = { ring, mat, age: 0, maxAge: 60, startR: 0.4, endR: 3.0 };
+  particles.push({
+    mesh: ring, mat, vel: new THREE.Vector3(), age: 0, maxAge: 60,
+    isPulse: true, startR: 0.4, endR: 3.0
+  });
+}
+
+// ─── FLOATING TEXT LABELS ────────────────────────────────────────────────────
+// We'll use canvas-based sprites for labels
+function makeTextSprite(text, color) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = 'rgba(0,0,0,0)';
+  ctx.fillRect(0,0,256,64);
+  ctx.font = 'bold 20px "Space Mono", monospace';
+  ctx.fillStyle = color || '#88aaff';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, 128, 40);
+  const tex = new THREE.CanvasTexture(canvas);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 1 });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(2, 0.5, 1);
+  return sprite;
+}
+
+// Add ticker labels
+Object.entries(STOCKS).forEach(([ticker, data]) => {
+  const sprite = makeTextSprite(ticker, '#' + data.color.toString(16).padStart(6,'0'));
+  sprite.position.copy(data.pos).add(new THREE.Vector3(0, 0.6, 0));
+  scene.add(sprite);
+});
+
+// ─── LIGHTING ────────────────────────────────────────────────────────────────
+const ambientLight = new THREE.AmbientLight(0x1a2040, 2);
+scene.add(ambientLight);
+const pointLight1 = new THREE.PointLight(0x4a9eff, 1.5, 20);
+pointLight1.position.set(0, 5, 5);
+scene.add(pointLight1);
+const pointLight2 = new THREE.PointLight(0xff4444, 0.5, 15);
+pointLight2.position.set(-5, -2, 2);
+scene.add(pointLight2);
+
+// ─── GRID ────────────────────────────────────────────────────────────────────
+const gridHelper = new THREE.GridHelper(30, 30, 0x0a1530, 0x060d1a);
+gridHelper.position.y = -4;
+scene.add(gridHelper);
+
+// ─── PLAYBACK STATE ──────────────────────────────────────────────────────────
+let currentTime = 0;
+let isPlaying = false;
+let speed = 1;
+let nextEventIdx = 0;
+let frameCount = 0;
+const recentFires = {}; // ticker -> last fire time for correlation
+let syncScore = 0;
+
+const eventsByTime = [...SESSION_EVENTS].sort((a, b) => a.t - b.t);
+
+// ─── UI HELPERS ──────────────────────────────────────────────────────────────
+const eventLog = document.getElementById('event-log');
+let logCount = 0;
+
+function addLogEntry(event) {
+  if (logCount > 20) {
+    const old = eventLog.querySelector('.log-entry');
+    if (old) old.remove();
+  }
+  const div = document.createElement('div');
+  const cls = event.cluster ? 'cluster' : event.dir === 'bear' ? 'bear' : 'bull';
+  div.className = `log-entry ${cls}`;
+  const timeStr = formatTime(event.t);
+  div.innerHTML = `<span class="log-time">${timeStr}</span><span class="log-ticker">${event.ticker}</span>${event.label}`;
+  eventLog.appendChild(div);
+  requestAnimationFrame(() => div.classList.add('visible'));
+  logCount++;
+  // scroll
+  eventLog.scrollTop = eventLog.scrollHeight;
+}
+
+function formatTime(t) {
+  // t=0 → 09:31, t=95 → ~11:06
+  const totalMin = 9*60 + 31 + t;
+  const h = Math.floor(totalMin/60);
+  const m = totalMin % 60;
+  return `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}`;
+}
+
+function updateStockNode(ticker, event) {
+  const node = document.getElementById(`node-${ticker}`);
+  const lastEl = document.getElementById(`last-${ticker}`);
+  const barEl = document.getElementById(`bar-${ticker}`);
+
+  const pct = Math.min(100, (event.premium / 500000) * 100);
+
+  if (event.dir === 'bear') {
+    node.className = 'stock-node firing';
+    barEl.style.width = pct + '%';
+    barEl.style.background = '#ff4444';
+    lastEl.className = 'sn-last bear';
+    lastEl.textContent = `▼ ${event.label}`;
+  } else {
+    node.className = 'stock-node floor';
+    barEl.style.width = pct + '%';
+    barEl.style.background = '#44ff88';
+    lastEl.className = 'sn-last bull';
+    lastEl.textContent = `▲ ${event.label}`;
+  }
+
+  // Reset after 3 sec
+  setTimeout(() => {
+    node.className = 'stock-node';
+    lastEl.className = 'sn-last';
+  }, 3000);
+}
+
+function computeSyncScore() {
+  const now = currentTime;
+  const window = 2; // 2 minute window
+  const recent = Object.values(recentFires).filter(t => now - t < window);
+  return recent.length / 6; // max 6 stocks
+}
+
+function updateCorrelationDisplay(score) {
+  syncScore = score;
+  const display = document.getElementById('corr-score');
+  const pct = (score * 100).toFixed(0);
+  display.textContent = pct;
+
+  display.className = 'corr-score';
+  if (score > 0.6) {
+    display.id = 'corr-score';
+    display.className = '';
+    display.style.color = '#ff4444';
+    display.style.textShadow = '0 0 30px rgba(255,68,68,0.7)';
+    document.getElementById('cluster-alert').className = 'active';
+    document.getElementById('cluster-alert').textContent = `⚡ CLUSTER — ${(score*100).toFixed(0)}% SYNC`;
+  } else if (score > 0.35) {
+    display.style.color = '#ff8800';
+    display.style.textShadow = '0 0 20px rgba(255,136,0,0.5)';
+    document.getElementById('cluster-alert').className = '';
+  } else {
+    display.style.color = '#1a3a6a';
+    display.style.textShadow = 'none';
+    document.getElementById('cluster-alert').className = '';
+  }
+}
+
+// ─── FIRE EVENT ──────────────────────────────────────────────────────────────
+function fireEvent(event) {
+  // Spawn particle
+  spawnParticle(event);
+
+  // If cluster event, spawn pulse
+  if (event.cluster) {
+    spawnClusterPulse(event.ticker);
+    // Light up connections
+    Object.keys(STOCKS).forEach(other => {
+      if (other !== event.ticker) {
+        const key = [event.ticker, other].sort().join('-');
+        if (connectionLines[key]) {
+          connectionLines[key].mat.opacity = 0.6;
+          connectionLines[key].age = 0;
+          activeConnections.add(key);
+        }
+      }
+    });
+  }
+
+  // Pulse the stock orb
+  const mesh = stockMeshes[event.ticker];
+  const glow = stockGlows[event.ticker];
+  const targetEmissive = event.dir === 'bear' ? 1.5 : 0.8;
+  mesh.material.emissiveIntensity = targetEmissive;
+  glow.material.opacity = 0.6;
+  setTimeout(() => {
+    mesh.material.emissiveIntensity = 0.3;
+    glow.material.opacity = 0;
+  }, 1500);
+
+  // Update recent fires for sync score
+  recentFires[event.ticker] = currentTime;
+
+  // UI updates
+  updateStockNode(event.ticker, event);
+  addLogEntry(event);
+
+  // Update score
+  const score = computeSyncScore();
+  updateCorrelationDisplay(score);
+}
+
+// ─── ANIMATION LOOP ──────────────────────────────────────────────────────────
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  frameCount++;
+  const delta = clock.getDelta();
+
+  // Slow camera rotation
+  camera.position.x = Math.sin(frameCount * 0.003) * 2;
+  camera.position.y = 2 + Math.sin(frameCount * 0.002) * 0.5;
+  camera.lookAt(0, 0.5, 0);
+
+  // Glow ring orientation
+  Object.values(stockGlows).forEach(ring => ring.lookAt(camera.position));
+
+  // Playback
+  if (isPlaying) {
+    currentTime += delta * speed * 0.5; // 1 real second = 0.5 sim minutes
+    if (currentTime >= TOTAL_TIME) {
+      currentTime = TOTAL_TIME;
+      isPlaying = false;
+      document.getElementById('btn-play').textContent = '▶ PLAY';
+    }
+
+    // Fire events
+    while (nextEventIdx < eventsByTime.length && eventsByTime[nextEventIdx].t <= currentTime) {
+      fireEvent(eventsByTime[nextEventIdx]);
+      nextEventIdx++;
+    }
+
+    // Update timeline
+    const pct = (currentTime / TOTAL_TIME) * 100;
+    document.getElementById('timeline-progress').style.width = pct + '%';
+    document.getElementById('timeline-cursor').style.left = pct + '%';
+    document.getElementById('current-time-display').textContent = formatTime(currentTime);
+
+    // Decay sync score over time
+    Object.keys(recentFires).forEach(t => {
+      if (currentTime - recentFires[t] > 2.5) delete recentFires[t];
+    });
+    updateCorrelationDisplay(computeSyncScore());
+  }
+
+  // Update particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.age++;
+    const life = 1 - p.age / p.maxAge;
+
+    if (p.isPulse) {
+      const r = 0.4 + (3.0 - 0.4) * (p.age / p.maxAge);
+      p.mesh.geometry.dispose();
+      p.mesh.geometry = new THREE.RingGeometry(r, r + 0.12, 32);
+      p.mesh.lookAt(camera.position);
+      p.mat.opacity = life * 0.7;
+    } else {
+      p.mesh.position.add(p.vel);
+      p.vel.y -= 0.0004;
+      p.mat.opacity = life * 0.9;
+    }
+
+    if (p.age >= p.maxAge) {
+      scene.remove(p.mesh);
+      p.mesh.geometry.dispose();
+      p.mat.dispose();
+      particles.splice(i, 1);
+    }
+  }
+
+  // Fade connections
+  activeConnections.forEach(key => {
+    const c = connectionLines[key];
+    c.age++;
+    c.mat.opacity = Math.max(0, 0.6 - c.age * 0.008);
+    if (c.mat.opacity === 0) activeConnections.delete(key);
+  });
+
+  // Pulse stock orbs
+  Object.entries(stockMeshes).forEach(([ticker, mesh]) => {
+    const pulse = 0.95 + Math.sin(frameCount * 0.05 + Object.keys(STOCKS).indexOf(ticker)) * 0.05;
+    mesh.scale.setScalar(pulse);
+  });
+
+  renderer.render(scene, camera);
+}
+
+animate();
+
+// ─── CONTROLS ────────────────────────────────────────────────────────────────
+document.getElementById('btn-play').addEventListener('click', () => {
+  isPlaying = !isPlaying;
+  document.getElementById('btn-play').textContent = isPlaying ? '⏸ PAUSE' : '▶ PLAY';
+  document.getElementById('btn-play').classList.toggle('active', isPlaying);
+  if (isPlaying) clock.getDelta(); // consume delta to avoid jump
+});
+
+document.getElementById('btn-reset').addEventListener('click', () => {
+  currentTime = 0;
+  nextEventIdx = 0;
+  isPlaying = false;
+  document.getElementById('btn-play').textContent = '▶ PLAY';
+  document.getElementById('btn-play').classList.remove('active');
+  document.getElementById('timeline-progress').style.width = '0%';
+  document.getElementById('timeline-cursor').style.left = '0%';
+  document.getElementById('current-time-display').textContent = '09:31';
+  document.getElementById('event-log').innerHTML = '';
+  logCount = 0;
+  updateCorrelationDisplay(0);
+  // Remove particles
+  particles.forEach(p => { scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mat.dispose(); });
+  particles.length = 0;
+  // Reset stock nodes
+  Object.keys(STOCKS).forEach(t => {
+    document.getElementById(`node-${t}`).className = 'stock-node';
+    document.getElementById(`last-${t}`).textContent = 'Waiting...';
+    document.getElementById(`last-${t}`).className = 'sn-last';
+    document.getElementById(`bar-${t}`).style.width = '0%';
+  });
+  Object.values(connectionLines).forEach(c => { c.mat.opacity = 0; c.age = 0; });
+  activeConnections.clear();
+  Object.keys(recentFires).forEach(k => delete recentFires[k]);
+  document.getElementById('cluster-alert').className = '';
+});
+
+const speeds = [0.5, 1, 2, 4, 8];
+let speedIdx = 1;
+document.getElementById('btn-speed').addEventListener('click', () => {
+  speedIdx = (speedIdx + 1) % speeds.length;
+  speed = speeds[speedIdx];
+  document.getElementById('btn-speed').textContent = speed + '×';
+});
+
+// Timeline click
+document.getElementById('timeline-bar').addEventListener('click', (e) => {
+  const rect = e.currentTarget.getBoundingClientRect();
+  const pct = (e.clientX - rect.left) / rect.width;
+  currentTime = pct * TOTAL_TIME;
+  nextEventIdx = eventsByTime.findIndex(ev => ev.t > currentTime);
+  if (nextEventIdx === -1) nextEventIdx = eventsByTime.length;
+  document.getElementById('current-time-display').textContent = formatTime(currentTime);
+});
+
+// Add timeline event markers
+const timelineBar = document.getElementById('timeline-bar');
+eventsByTime.forEach(ev => {
+  const pct = (ev.t / TOTAL_TIME) * 100;
+  const marker = document.createElement('div');
+  marker.className = `timeline-event ${ev.cluster ? 'cluster' : ev.dir}`;
+  marker.style.left = pct + '%';
+  timelineBar.appendChild(marker);
+});
+
+// Resize
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
